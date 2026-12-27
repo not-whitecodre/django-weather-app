@@ -1,0 +1,14 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "database-url-with-password"
+description = "Database address that contains a password"
+regex = '''postgres(?:ql)?://[^\s:/@'"]+:[^\s@/'"]+@'''
+keywords = ["postgres"]
+
+[[rules]]
+id = "openweather-key"
+description = "OpenWeather API key"
+regex = '''(?i)(?:weather_api_key|appid)\s*[=:]\s*['"]?[0-9a-f]{32}'''
+keywords = ["weather_api_key", "appid"]
