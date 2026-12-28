@@ -1,0 +1,16 @@
+<div id="save-button"{% if oob %} hx-swap-oob="true"{% endif %}>
+    <form hx-post="{% if is_favorite %}{% url 'remove_favorite' %}{% else %}{% url 'save_favorite' %}{% endif %}"
+          hx-target="#save-button"
+          hx-swap="outerHTML">
+        {% csrf_token %}
+        <input type="hidden" name="city" value="{{ city }}">
+        <input type="hidden" name="country" value="{{ country }}">
+        <input type="hidden" name="current_city" value="{{ city }}">
+        <input type="hidden" name="current_country" value="{{ country }}">
+        {% if is_favorite %}
+        <button type="submit" class="text-yellow-400 hover:text-yellow-300 flex items-center">★ Saved</button>
+        {% else %}
+        <button type="submit" class="text-white hover:text-yellow-300 flex items-center">♥ Save Location</button>
+        {% endif %}
+    </form>
+</div>

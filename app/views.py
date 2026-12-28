@@ -1,174 +1,138 @@
-import os
-import requests
-from django.shortcuts import render, redirect
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import UserCreationForm
-from django.contrib.auth.models import User
-from django.http import JsonResponse, HttpResponse
-from django.contrib import messages
+from django.http import HttpResponse, HttpResponseBadRequest
+from django.shortcuts import render, redirect
+from django.template.loader import render_to_string
 from django.utils import timezone
+from django.views.decorators.http import require_POST
+
 from .models import FavoriteCity, SearchHistory
-from dotenv import load_dotenv
+from .weather import WeatherError, get_weather
 
-load_dotenv()
+DEFAULT_LOCATION = {'q': 'London,UK'}
 
-def get_weather_data(location):
-    api_key = os.getenv('WEATHER_API_KEY')
-    base_url = "http://api.openweathermap.org/data/2.5/"
-    
-    try:
-        current = requests.get(f"{base_url}weather?q={location}&appid={api_key}&units=metric").json()
-        if current.get('cod') != 200:
-            return None, current.get('message', 'Unknown error')
-            
-        forecast = requests.get(f"{base_url}forecast?q={location}&appid={api_key}&units=metric").json()
-        
-        return {
-            'current': {
-                'city': current['name'],
-                'country': current['sys']['country'],
-                'temperature': current['main']['temp'],
-                'conditions': current['weather'][0]['description'],
-                'icon': current['weather'][0]['icon'],
-                'humidity': current['main']['humidity'],
-                'wind_speed': current['wind']['speed'],
-                'pressure': current['main']['pressure'],
-                'timestamp': timezone.now()
-            },
-            'forecast': [
-                {
-                    'date': item['dt_txt'],
-                    'temp_max': item['main']['temp_max'],
-                    'temp_min': item['main']['temp_min'],
-                    'icon': item['weather'][0]['icon'],
-                    'conditions': item['weather'][0]['description']
-                } for item in forecast.get('list', [])[::8][:5]
-            ]
-        }, None
-    except Exception as e:
-        return None, str(e)
 
-def weather_view(request):
-    location = request.GET.get('city', 'London,UK')
-    
+def _requested_location(request):
+    """What the visitor asked for, or None on a plain page load."""
     if 'lat' in request.GET and 'lon' in request.GET:
         try:
-            response = requests.get(
-                f"http://api.openweathermap.org/data/2.5/weather?"
-                f"lat={request.GET['lat']}&lon={request.GET['lon']}"
-                f"&appid={os.getenv('WEATHER_API_KEY')}&units=metric"
-            ).json()
-            location = f"{response['name']},{response['sys']['country']}"
-        except Exception as e:
-            messages.error(request, f"Geolocation failed: {str(e)}")
+            lat, lon = float(request.GET['lat']), float(request.GET['lon'])
+        except ValueError:
+            return None
+        if -90 <= lat <= 90 and -180 <= lon <= 180:
+            return {'lat': lat, 'lon': lon}
+        return None
+    city = request.GET.get('city', '').strip()
+    return {'q': city} if city else None
 
-    weather_data, error = get_weather_data(location)
-    context = {
-        'current': None,
-        'forecast': [],
-        'favorites': [],
-        'is_favorite': False,
-        'recent_searches': []
+
+def _record_search(user, current):
+    """Keep one up-to-date row for each city the user searches."""
+    name = f"{current['city']},{current['country']}"
+    search = SearchHistory.objects.filter(user=user, city__iexact=name).first()
+    search = search or SearchHistory(user=user)
+    search.city = name
+    for field in ('temperature', 'conditions', 'icon', 'humidity', 'wind_speed', 'pressure'):
+        setattr(search, field, current[field])
+    search.save()
+    # searched_at is only set automatically when a row is first created.
+    SearchHistory.objects.filter(pk=search.pk).update(searched_at=timezone.now())
+
+
+def _recent_searches(user, limit=5):
+    recent = {}
+    for city in SearchHistory.objects.filter(user=user).values_list('city', flat=True).iterator():
+        recent.setdefault(city.lower(), city)
+        if len(recent) == limit:
+            break
+    return list(recent.values())
+
+
+def _favorite_context(user, city, country):
+    favorites = FavoriteCity.objects.filter(user=user)
+    return {
+        'favorites': favorites,
+        'city': city,
+        'country': country,
+        'is_favorite': favorites.filter(city__iexact=city, country_code=country).exists(),
     }
 
-    if not error:
-        is_favorite = False
-        if request.user.is_authenticated:
-            favorites = FavoriteCity.objects.filter(user=request.user)
-            is_favorite = favorites.filter(
-                city=weather_data['current']['city'],
-                country_code=weather_data['current']['country']
-            ).exists()
 
-            SearchHistory.objects.create(
-                user=request.user,
-                city=f"{weather_data['current']['city']},{weather_data['current']['country']}",
-                temperature=weather_data['current']['temperature'],
-                conditions=weather_data['current']['conditions'],
-                icon=weather_data['current']['icon'],
-                humidity=weather_data['current']['humidity'],
-                wind_speed=weather_data['current']['wind_speed'],
-                pressure=weather_data['current']['pressure']
-            )
-
-            recent_searches = (
-                SearchHistory.objects
-                .filter(user=request.user)
-                .order_by('-searched_at')
-                .values_list('city', flat=True)
-                .distinct()[:5]
-            )
-
-            context.update({
-                'favorites': favorites,
-                'recent_searches': recent_searches
-            })
-
-        context.update({
-            'current': weather_data['current'],
-            'forecast': weather_data['forecast'],
-            'is_favorite': is_favorite
-        })
+def weather_view(request):
+    requested = _requested_location(request)
+    weather = None
+    try:
+        weather = get_weather(requested or DEFAULT_LOCATION)
+    except WeatherError as error:
+        messages.error(request, str(error))
+        # Keep showing the last result that worked.
+        try:
+            weather = get_weather(request.session.get('last_location', DEFAULT_LOCATION))
+        except WeatherError:
+            pass
     else:
-        messages.error(request, f"Weather data unavailable: {error}")
+        if requested:
+            request.session['last_location'] = requested
+            if request.user.is_authenticated:
+                _record_search(request.user, weather['current'])
+
+    context = {'current': None, 'forecast': []}
+    if weather:
+        context.update(weather)
+        if request.user.is_authenticated:
+            current = weather['current']
+            context.update(_favorite_context(request.user, current['city'], current['country']))
+            context['recent_searches'] = _recent_searches(request.user)
 
     return render(request, 'weather.html', context)
 
+
+def _favorite_response(request, main_target):
+    """Return the part the visitor clicked, plus the other part updated in place."""
+    context = _favorite_context(
+        request.user,
+        request.POST.get('current_city', ''),
+        request.POST.get('current_country', ''),
+    )
+    other = 'favorites' if main_target == 'save_button' else 'save_button'
+    html = render_to_string(f'partials/{main_target}.html', context, request)
+    html += render_to_string(f'partials/{other}.html', {**context, 'oob': True}, request)
+    return HttpResponse(html)
+
+
+def _posted_city(request):
+    city = request.POST.get('city', '').strip()
+    country = request.POST.get('country', '').strip().upper()
+    if city and len(city) <= 100 and country and len(country) <= 10:
+        return city, country
+    return None
+
+
 @login_required
+@require_POST
 def save_favorite(request):
-    if request.method == 'POST':
-        city = request.POST.get('city', '').strip().title()
-        country = request.POST.get('country', '').upper()
-        if city and country:
-            FavoriteCity.objects.get_or_create(
-                user=request.user,
-                city=city,
-                country_code=country
-            )
-        return HttpResponse(f'''
-                <button hx-post="/remove-favorite/"
-                        hx-vals='{{"city": "{city}", "country": "{country}"}}'
-                        hx-target="this"
-                        hx-swap="outerHTML"
-                        class="text-yellow-400 hover:text-yellow-300 flex items-center">
-                    ★ Saved
-                </button>
-            ''')
-    return HttpResponse({'status': 'error'}, status=400)
+    posted = _posted_city(request)
+    if not posted:
+        return HttpResponseBadRequest('City and country are required.')
+    city, country = posted
+    saved = FavoriteCity.objects.filter(user=request.user, city__iexact=city, country_code=country)
+    if not saved.exists():
+        FavoriteCity.objects.create(user=request.user, city=city, country_code=country)
+    return _favorite_response(request, 'save_button')
+
 
 @login_required
+@require_POST
 def remove_favorite(request):
-    if request.method == 'POST':
-        city = request.POST.get('city', '').strip().title()
-        country = request.POST.get('country', '').upper()
+    posted = _posted_city(request)
+    if not posted:
+        return HttpResponseBadRequest('City and country are required.')
+    city, country = posted
+    FavoriteCity.objects.filter(user=request.user, city__iexact=city, country_code=country).delete()
+    from_list = request.headers.get('HX-Target') == 'favorites-section'
+    return _favorite_response(request, 'favorites' if from_list else 'save_button')
 
-        if city and country:
-            # Delete the record
-            FavoriteCity.objects.filter(
-                user=request.user,
-                city=city,
-                country_code=country
-            ).delete()
-
-            # Check if removal came from favorites list
-            target_id = request.headers.get('HX-Target', '')
-
-            if target_id.startswith('fav-'):
-                # Removing from favorites section → return nothing (HTMX removes the element)
-                return HttpResponse('')
-
-            # Otherwise, this is from the main weather card → return Save button
-            return HttpResponse(f'''
-                <button hx-post="/save-favorite/"
-                        hx-vals='{{"city": "{city}", "country": "{country}"}}'
-                        hx-target="this"
-                        hx-swap="outerHTML"
-                        class="text-white hover:text-yellow-300 flex items-center">
-                    ♥ Save Location
-                </button>
-            ''')
-
-    return HttpResponse('Error', status=400)
 
 def signup(request):
     if request.method == 'POST':
