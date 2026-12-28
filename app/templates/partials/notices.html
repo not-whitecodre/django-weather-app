@@ -1,0 +1,8 @@
+<div id="notices" aria-live="polite">
+    {% for message in messages %}
+    <div class="notice {{ message.level_tag }}">
+        <p>{{ message }}</p>
+        <button type="button" data-dismiss aria-label="Dismiss"><svg><use href="#i-close"/></svg></button>
+    </div>
+    {% endfor %}
+</div>

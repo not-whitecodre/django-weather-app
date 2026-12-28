@@ -1,138 +1,101 @@
-{% load static %}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Home | WeatherGo</title>
-    <link rel="icon" type="image/png" href="{% static 'favicon.ico' %}">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://unpkg.com/htmx.org@1.9.6"></script>
-    <style>
-        @import url('https://fonts.googleapis.com/css?family=Karla:400,700&display=swap');
-        .font-family-karla { font-family: karla; }
-        .bg-sidebar { background: #3d68ff; }
-        .cta-btn { color: #3d68ff; }
-        .upgrade-btn { background: #1947ee; }
-        .upgrade-btn:hover { background: #0038fd; }
-        .active-nav-link { background: #1947ee; }
-        .nav-item:hover { background: #1947ee; }
-        .account-link:hover { background: #3d68ff; }
-    </style>
-</head>
-<body class="bg-gradient-to-br from-blue-400 to-indigo-600 min-h-screen flex items-center justify-center p-4 font-family-karla">
+{% extends "base.html" %}
+{% block title %}{% if current %}{{ current.city }} weather | WeatherGo{% else %}WeatherGo: when will it rain?{% endif %}{% endblock %}
+
+{% block sky %}
+<header>
+    <a class="brand" href="{% url 'weather' %}">WeatherGo</a>
+    {% if current %}<button type="button" id="unit" class="pill-button" aria-label="Switch between Celsius and Fahrenheit"><span>°C</span></button>{% endif %}
     {% if request.user.is_authenticated %}
-    <div class="absolute top-4 right-4">
-        <form method="post" action="{% url 'logout' %}">
-            {% csrf_token %}
-            <button type="submit" class="text-white hover:underline">
-                Logout ({{ request.user.username }})
-            </button>
-        </form>
-    </div>
+    <form method="post" action="{% url 'logout' %}" hx-boost="false">{% csrf_token %}<button type="submit" class="pill-button" title="Signed in as {{ request.user.username }}">Sign out</button></form>
+    {% else %}
+    <a class="pill-button" href="{% url 'login' %}?next={{ request.get_full_path|urlencode:'' }}">Sign in</a>
+    {% endif %}
+</header>
+
+<form id="find" method="get" action="{% url 'weather' %}" role="search">
+    <input id="q" type="text" name="city" placeholder="Search for a city" aria-label="Search for a city" autocomplete="off" required maxlength="100"
+           hx-get="{% url 'suggestions' %}" hx-trigger="input changed delay:250ms, focus" hx-target="#list" hx-select="unset"
+           hx-swap="innerHTML" hx-sync="this:replace" hx-indicator="#find" hx-push-url="false">
+    <button type="submit" class="square" aria-label="Search"><svg><use href="#i-search"/></svg></button>
+    <button type="button" class="square" data-locate aria-label="Use my location"><svg><use href="#i-pin"/></svg></button>
+    <div id="list" hidden></div>
+</form>
+<form id="here" method="get" action="{% url 'weather' %}" hidden><input name="lat"><input name="lon"></form>
+
+{% include "partials/notices.html" %}
+{% if request.user.is_authenticated %}{% include "partials/saved.html" %}{% endif %}
+
+{% if current %}
+<section id="now">
+    <p class="where"><b>{{ current.city }}{% if current.country %}, {{ current.country }}{% endif %}</b> <span>{{ current.time|date:"l j F, g:i A" }}</span></p>
+    <p id="temp" data-c="{{ current.temperature }}">{{ current.temperature|floatformat:0 }}°</p>
+    <h1 id="say">{{ sentence }}</h1>
+    <p id="cond">{{ current.conditions|capfirst }}. High <span data-c="{{ days.0.temp_max }}">{{ days.0.temp_max|floatformat:0 }}°</span>, low <span data-c="{{ days.0.temp_min }}">{{ days.0.temp_min|floatformat:0 }}°</span>.</p>
+    {% if request.user.is_authenticated %}{% include "partials/save_button.html" %}
+    {% elif current.country %}<a class="pill-button" id="star" href="{% url 'login' %}?next={{ request.get_full_path|urlencode:'' }}"><svg><use href="#i-star"/></svg>Sign in to save this city</a>{% endif %}
+</section>
+{% else %}
+<section id="first">
+    <h1>When will it rain where you are?</h1>
+    <p>See the next 24 hours for your city, hour by hour.</p>
+    <button type="button" class="big" data-locate><svg><use href="#i-pin"/></svg><span>Use my location</span></button>
+    {% if request.user.is_authenticated %}{% include "partials/save_button.html" %}{% endif %}
+</section>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+{% if current %}
+<main class="wrap">
+    {% if ribbon %}
+    <section class="card">
+        <h2>Chance of rain, next 24 hours</h2>
+        <div id="ribbon">
+            <output id="bubble" for="hour">{{ ribbon.0.label }}: {{ ribbon.0.chance }}%</output>
+            <div id="cells">{% for slot in ribbon %}<i style="--h:{{ slot.chance }}%;--i:{{ forloop.counter0 }}" data-label="{{ slot.label }}" data-chance="{{ slot.chance }}"></i>{% endfor %}</div>
+            <input id="hour" type="range" min="0" max="{{ ribbon|length|add:'-1' }}" value="0" aria-label="Pick an hour to see its chance of rain">
+        </div>
+        <div class="ticks" aria-hidden="true">{% for tick in ticks %}<span>{{ tick }}</span>{% endfor %}</div>
+    </section>
     {% endif %}
 
-    {% if messages %}
-    <div class="fixed top-4 right-4 z-50 space-y-2">
-        {% for message in messages %}
-        <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative" role="alert">
-            <span class="block sm:inline">{{ message }}</span>
-            <button class="absolute top-0 bottom-0 right-0 px-4 py-3" onclick="this.parentElement.remove()">
-                <svg class="h-6 w-6 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-                </svg>
-            </button>
+    <section class="card">
+        <h2>Next {{ days|length }} days</h2>
+        <div id="days" class="slider{% if not chart %} still{% endif %}">
+            {% for day in days %}
+            <{% if chart %}button type="button" data-day="{{ forloop.counter0 }}" aria-pressed="{% if forloop.first %}true{% else %}false{% endif %}"{% else %}div{% endif %} class="day" style="--i:{{ forloop.counter0 }}">
+                <span>{{ day.name }}</span>
+                <svg role="img" aria-label="{{ day.conditions }}"><use href="#i-{{ day.icon_name }}"/></svg>
+                <b data-c="{{ day.temp_max }}">{{ day.temp_max|floatformat:0 }}°</b>
+                <span>Low <span data-c="{{ day.temp_min }}">{{ day.temp_min|floatformat:0 }}°</span></span>
+                <span>{{ day.rain }}% rain</span>
+            </{% if chart %}button{% else %}div{% endif %}>
+            {% endfor %}
         </div>
-        {% endfor %}
-    </div>
+    </section>
+
+    {% if chart %}
+    <section class="card">
+        <div class="top">
+            <h2><span id="chart-day">Today</span>, hour by hour</h2>
+            <div id="tabs" class="slider">
+                <button type="button" data-tab="temperature" aria-pressed="true">Temperature</button>
+                <button type="button" data-tab="rain" aria-pressed="false">Rain</button>
+                <button type="button" data-tab="wind" aria-pressed="false">Wind</button>
+            </div>
+        </div>
+        <div id="graph">
+            <svg id="chart" aria-hidden="true"></svg>
+            <input id="chart-hour" type="range" min="0" max="23" value="0" aria-label="Pick an hour on the chart">
+        </div>
+        {{ chart|json_script:"chart-data" }}
+    </section>
     {% endif %}
 
-    <div class="bg-white/10 backdrop-blur-lg rounded-2xl shadow-xl overflow-hidden w-full max-w-md">
-        <div class="p-6">
-            <form method="GET" class="flex items-center bg-white/20 rounded-full px-4 py-2">
-                <input 
-                    type="text" 
-                    name="city"
-                    placeholder="Search city..." 
-                    class="bg-transparent border-none outline-none w-full text-white placeholder-white/70"
-                    value="{{ current.city|default:'' }}{% if current.country %},{{ current.country }}{% endif %}"
-                >
-                <button type="submit" class="bg-white/30 hover:bg-white/40 p-2 rounded-full transition">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                    </svg>
-                </button>
-            </form>
-            {% if request.user.is_authenticated and recent_searches %}
-            <div class="mt-3 text-sm text-white/70">
-                Recent: {% for city in recent_searches %}<a href="?city={{ city|urlencode }}" class="hover:underline mr-2">{{ city }}</a>{% endfor %}
-            </div>
-            {% endif %}
-        </div>
-
-        {% if not current %}
-        <div class="px-6 pb-8 text-white text-center">No weather to show yet. Try your search again shortly.</div>
-        {% else %}
-        <div class="px-6 pb-8 text-white text-center">
-            <div class="mb-2">
-                <h1 class="text-2xl font-bold">{{ current.city }}, {{ current.country }}</h1>
-                <p class="text-white/80">{{ current.date|date:"l, M j, Y" }}</p>
-            </div>
-
-            <div class="flex justify-center items-center my-6">
-                <div class="text-6xl font-bold">{{ current.temperature|floatformat:0 }}°</div>
-                <div class="ml-4">
-                    <img src="https://openweathermap.org/img/wn/{{ current.icon }}@2x.png" alt="{{ current.conditions }}" class="w-16 h-16">
-                    <p class="capitalize mt-1">{{ current.conditions }}</p>
-                </div>
-            </div>
-
-            {% if request.user.is_authenticated %}
-            {% include "partials/favorites.html" %}
-            {% endif %}
-
-            <div class="mt-8">
-                <h3 class="text-white text-lg font-semibold mb-4">5-Day Forecast</h3>
-                <div class="grid grid-cols-5 gap-2">
-                    {% for day in forecast %}
-                    <div class="bg-white/10 p-2 rounded-lg text-center">
-                        <p class="font-medium">{{ day.date|date:"D" }}</p>
-                        <img src="https://openweathermap.org/img/wn/{{ day.icon }}.png" class="mx-auto w-10 h-10">
-                        <p class="mt-1 text-sm">{{ day.temp_max|floatformat:0 }}° / {{ day.temp_min|floatformat:0 }}°</p>
-                    </div>
-                    {% endfor %}
-                </div>
-            </div>
-
-            <div class="grid grid-cols-2 gap-4 mt-8">
-                <div class="bg-white/10 p-4 rounded-lg">
-                    <p>Humidity</p>
-                    <p class="font-bold">{{ current.humidity }}%</p>
-                </div>
-                <div class="bg-white/10 p-4 rounded-lg">
-                    <p>Wind</p>
-                    <p class="font-bold">{{ current.wind_speed }} km/h</p>
-                </div>
-                <div class="bg-white/10 p-4 rounded-lg">
-                    <p>Pressure</p>
-                    <p class="font-bold">{{ current.pressure }} hPa</p>
-                </div>
-                <div class="bg-white/10 p-4 rounded-lg flex items-center justify-center">
-                    {% if request.user.is_authenticated %}
-                    {% include "partials/save_button.html" %}
-                    {% else %}
-                    <a href="{% url 'login' %}?next={{ request.path }}" class="text-white/70 hover:text-white text-sm">
-                        Login to save locations
-                    </a>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-        <p class="px-6 pb-6 text-center text-sm text-white/80">
-            Weather data by <a href="{{ source.url }}" class="underline">{{ source.name }}</a>
-        </p>
-        {% endif %}
-    </div>
-
-</body>
-</html>
+    <section id="facts" aria-label="Details for now">
+        {% for fact in facts %}{% include "partials/fact.html" %}{% endfor %}
+    </section>
+</main>
+<footer class="wrap">Weather data by <a href="{{ source.url }}">{{ source.name }}</a></footer>
+{% endif %}
+{% endblock %}

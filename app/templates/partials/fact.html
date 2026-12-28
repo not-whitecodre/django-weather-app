@@ -1,0 +1,12 @@
+<div class="card fact {{ fact.kind }}{% if fact.hot %} hot{% endif %}">
+    <h2>{{ fact.title }}</h2>
+    <strong>{% if fact.kind == 'feels' %}<span data-c="{{ fact.temperature }}">{{ fact.temperature|floatformat:0 }}°</span>{% elif fact.text %}{{ fact.text }}{% else %}<span data-count="{{ fact.value }}">{{ fact.value }}</span>{{ fact.suffix }}{% endif %}</strong>
+    {% if fact.kind == 'wind' %}
+    <svg class="blades" style="--spin:{{ fact.spin }}s" aria-hidden="true"><use href="#i-blades"/></svg>
+    {% elif fact.kind == 'sun' %}
+    <svg class="arc" viewBox="0 0 120 66" aria-hidden="true"><path d="M10 60a50 50 0 0 1 100 0"/><path d="M2 60h116"/><g style="--p:{{ fact.progress }}"><circle cx="10" cy="60" r="6"/></g></svg>
+    {% elif fact.level is not None %}
+    <div class="meter" aria-hidden="true"><i style="--w:{{ fact.level }}%"></i></div>
+    {% endif %}
+    <p>{{ fact.advice }}</p>
+</div>

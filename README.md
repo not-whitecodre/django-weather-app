@@ -1,6 +1,6 @@
 # WeatherGo
 
-A Django weather app: search a city, see current conditions and a five-day forecast, and save favourite places. Weather data comes from [Open-Meteo](https://open-meteo.com/), with [OpenWeather](https://openweathermap.org/) as the backup.
+A Django weather dashboard that answers one question first: when will it rain? It shows the next 24 hours, seven days with an hourly chart, and plain advice on heat, sun, wind and humidity. Weather data comes from [Open-Meteo](https://open-meteo.com/), with [OpenWeather](https://openweathermap.org/) as the backup.
 
 ## Run it locally
 
@@ -29,7 +29,10 @@ The tests use a stand-in weather service, so they need no API key or network.
 ## How it works
 
 - `app/weather.py` makes every weather call. It asks Open-Meteo first and OpenWeather if that fails, and keeps each result in the database for 10 minutes.
-- `app/views.py` builds the page. HTMX updates the saved cities without reloading it.
+- `app/dashboard.py` turns the readings into sentences and advice, and picks which sky to paint.
+- `app/views.py` builds the page. HTMX swaps in the next city without a full reload.
+- `static/js/sky.js` draws the sky, and `static/js/dashboard.js` runs the ribbon, chart and transitions. Both are plain JavaScript, with no build step.
+- Movement switches off for people whose device asks for reduced motion.
 - Daily highs and lows are Open-Meteo's own. When the backup is in use they come from three-hour readings, so they are close estimates.
 
 ## Deploy to Vercel
