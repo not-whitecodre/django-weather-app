@@ -86,6 +86,16 @@ else:  # Running locally (SQLite)
     }
 
 
+# Weather results live in the database, so every server instance shares them.
+# The table comes from: python manage.py createcachetable
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+        'LOCATION': 'weather_cache',
+        'OPTIONS': {'MAX_ENTRIES': 5000},
+    }
+}
+
 # Password validation
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
