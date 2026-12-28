@@ -341,7 +341,9 @@ class PageTests(Base):
 
     def test_account_pages_open(self):
         for name in ['login', 'signup']:
-            self.assertContains(self.client.get(reverse(name)), 'id="account"')
+            page = self.client.get(reverse(name))
+            self.assertContains(page, 'novalidate')
+            self.assertContains(page, 'data-reveal', count=1 if name == 'login' else 2)
 
     def test_page_works_and_credits_the_service_in_use(self):
         self.assertContains(self.client.get('/', {'city': 'Lagos'}), 'https://open-meteo.com/')

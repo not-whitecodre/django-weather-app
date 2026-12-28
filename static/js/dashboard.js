@@ -74,6 +74,66 @@
         box.replaceChildren(notice);
     }
 
+    // Forms. Our own messages stand in for the browser's popups.
+
+    function showFieldError(input, text) {
+        const field = input.closest('.field'), error = document.createElement('p');
+        clearFieldError(input);
+        error.className = 'error';
+        error.id = `${input.id}-error`;
+        error.setAttribute('role', 'alert');
+        error.textContent = text;
+        field.append(error);
+        input.setAttribute('aria-invalid', 'true');
+        input.setAttribute('aria-describedby', error.id);
+    }
+
+    function clearFieldError(input) {
+        all('.error', input.closest('.field')).forEach(error => error.remove());
+        input.removeAttribute('aria-invalid');
+    }
+
+    function reveal(button, show) {
+        const input = find('input', button.parentElement);
+        input.type = show ? 'text' : 'password';
+        button.setAttribute('aria-pressed', show);
+        button.setAttribute('aria-label', button.getAttribute('aria-label').replace(/^\w+/, show ? 'Hide' : 'Show'));
+    }
+
+    // Runs before HTMX sees the event, so a stopped form is never sent.
+    document.addEventListener('submit', event => {
+        const form = event.target;
+        if (form.id === 'find' && !find('#q').value.trim()) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            restart(find('#q'), 'shake');
+            find('#q').focus();
+            notify('Type a city name first.');
+        }
+        if (!form.closest('#account')) return;
+        const inputs = all('.field input', form);
+        for (const input of inputs) {
+            clearFieldError(input);
+            if (!input.value.trim()) {
+                const label = find(`label[for="${input.id}"]`, form).textContent.toLowerCase();
+                showFieldError(input, input.name === 'password2' ? 'Type your password again.' : `Enter your ${label}.`);
+            }
+        }
+        const [first, second] = ['password1', 'password2'].map(name => form.elements[name]);
+        if (first?.value && second?.value && first.value !== second.value) {
+            showFieldError(second, "The two passwords don't match.");
+        }
+        const wrong = inputs.find(input => input.getAttribute('aria-invalid') === 'true');
+        if (wrong) {
+            event.preventDefault();
+            restart(find('#account'), 'shake');
+            wrong.focus();
+        } else {
+            // Hidden again before sending, so password managers recognise the fields.
+            all('[data-reveal]', form).forEach(button => reveal(button, false));
+        }
+    }, true);
+
     // Location
 
     function locate(button) {
@@ -131,6 +191,11 @@
         thumb.style.transform = `translate(${button.offsetLeft}px, ${button.offsetTop}px)`;
         if (isNew) requestAnimationFrame(() => { thumb.style.transition = ''; });
         for (const other of all('[aria-pressed]', group)) other.setAttribute('aria-pressed', other === button);
+    }
+
+    // The days have no scrollbar, so the edge fades while there are more to see.
+    function showMoreDays(days) {
+        days.classList.toggle('more', days.scrollWidth - days.clientWidth - days.scrollLeft > 8);
     }
 
     // Rain ribbon
@@ -268,6 +333,7 @@
         if (!button) return;
         if (button.id === 'unit') switchUnit(button);
         else if (button.id === 'edit') toggleSaved(!find('#saved').classList.contains('open'));
+        else if ('reveal' in button.dataset) reveal(button, button.getAttribute('aria-pressed') !== 'true');
         else if ('locate' in button.dataset) locate(button);
         else if ('dismiss' in button.dataset) {
             const notice = button.closest('.notice');
@@ -283,9 +349,28 @@
         }
     });
     document.addEventListener('input', event => {
+        if (event.target.closest('.field')) clearFieldError(event.target);
         if (event.target.id === 'hour') readRibbon();
         if (event.target.id === 'chart-hour') chart?.pickHour(+event.target.value);
     });
+
+    // Drag anywhere on the ribbon or chart to read an hour.
+    function followFinger(area, input, inset) {
+        const hours = +input.max;
+        const move = event => {
+            const box = area.getBoundingClientRect();
+            const share = (event.clientX - box.left - inset) / (box.width - inset * 2);
+            const hour = Math.min(hours, Math.max(0, inset ? Math.round(share * hours) : Math.floor(share * (hours + 1))));
+            if (hour === +input.value) return;
+            input.value = hour;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        area.addEventListener('pointerdown', event => {
+            area.setPointerCapture?.(event.pointerId);
+            move(event);
+        });
+        area.addEventListener('pointermove', event => { if (event.buttons) move(event); });
+    }
 
     // A new page
 
@@ -331,6 +416,14 @@
         }
 
         readRibbon();
+        const ribbon = find('#cells', app), graph = find('#graph', app);
+        if (ribbon) followFinger(ribbon, find('#hour', app), 0);
+        if (graph) followFinger(graph, find('#chart-hour', app), 9);
+        const days = find('#days', app);
+        if (days) {
+            days.addEventListener('scroll', () => showMoreDays(days), { passive: true });
+            showMoreDays(days);
+        }
         const saved = find('#saved', app);
         if (saved) startSaved(saved);
 
@@ -343,6 +436,7 @@
                 slideTo(find('#days'), find('#days [aria-pressed=true]'));
                 slideTo(find('#tabs'), find('#tabs [aria-pressed=true]'));
                 chart.draw();
+                showMoreDays(find('#days'));
             };
             chartObserver = new ResizeObserver(settle);
             chartObserver.observe(find('#graph', app));

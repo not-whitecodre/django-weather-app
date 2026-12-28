@@ -91,6 +91,10 @@ svg { display: block; fill: currentColor; }
 a, button { -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 #sky :focus-visible { outline-color: var(--sky-ink); }
+/* Our own controls replace the ones browsers add to fields. */
+input { appearance: none; -webkit-appearance: none; }
+input::-ms-reveal, input::-ms-clear { display: none; }
+input:-webkit-autofill, input:-webkit-autofill:focus { -webkit-text-fill-color: var(--ink); caret-color: var(--ink); box-shadow: 0 0 0 60px var(--card) inset; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .wrap { max-width: 1120px; margin-inline: auto; padding-inline: 16px; }
 .card { background: var(--card); color: var(--ink); border-radius: 20px; padding: 18px; }
@@ -122,6 +126,7 @@ header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 #find { position: relative; z-index: 5; display: flex; gap: 8px; max-width: 560px; margin-top: 12px; }
 #q { flex: 1; height: 50px; padding: 0 16px; border: 0; border-radius: 14px; background: var(--card); color: var(--ink); transition: box-shadow .25s; }
 #q:focus { outline: 0; box-shadow: 0 0 0 3px var(--sky-ink), 0 10px 26px #0004; }
+#q.shake { animation: shake .5s; }
 #q::placeholder { color: var(--soft); opacity: 1; }
 .square { flex: none; width: 50px; height: 50px; border-radius: 14px; background: var(--card); color: var(--blue); display: grid; place-items: center; }
 .square svg, .big svg { width: 24px; height: 24px; }
@@ -206,7 +211,9 @@ main > .card:nth-child(3) { animation-delay: .31s; }
 #cells i::before { content: ''; width: 100%; height: max(3px, var(--h)); background: var(--blue); opacity: .75; transform-origin: bottom; animation: grow .7s var(--ease) backwards; animation-delay: calc(.35s + var(--i) * .025s); transition: opacity .2s; }
 #cells i.on { background: var(--line); }
 #cells i.on::before { opacity: 1; }
-#ribbon input, #graph input { position: absolute; inset: auto 0 0; width: 100%; height: 88px; margin: 0; opacity: 0; cursor: ew-resize; }
+#ribbon input, #graph input { position: absolute; inset: auto 0 0; width: 100%; height: 88px; margin: 0; opacity: 0; pointer-events: none; }
+/* The page follows the finger itself; the hidden sliders are for keyboards and screen readers. */
+#cells, #graph { cursor: ew-resize; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 #ribbon:has(:focus-visible) #cells, #graph:has(:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
 .ticks { display: flex; justify-content: space-between; margin-top: 6px; font-size: 14px; color: var(--soft); }
 
@@ -215,7 +222,9 @@ main > .card:nth-child(3) { animation-delay: .31s; }
 .slider > .thumb { position: absolute; z-index: -1; left: 0; top: 0; border-radius: 14px; background: var(--blue); transition: transform .4s var(--ease), width .4s var(--ease); }
 .slider > [aria-pressed=true] { color: var(--on-blue); }
 
-#days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(94px, 1fr); gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; margin: 9px -4px -4px; padding: 4px; scrollbar-width: thin; }
+#days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(94px, 1fr); gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; margin: 9px -4px -4px; padding: 4px; scrollbar-width: none; }
+#days::-webkit-scrollbar { display: none; }
+#days.more { mask-image: linear-gradient(to right, #000 calc(100% - 44px), #0003); }
 .day { display: grid; justify-items: center; gap: 3px; padding: 11px 6px; border-radius: 14px; font-size: 14px; box-shadow: inset 0 0 0 1.5px var(--line); scroll-snap-align: start; animation: rise .5s var(--ease) backwards; animation-delay: calc(.35s + var(--i) * .05s); }
 .day b { font-size: 19px; }
 .day svg { width: 30px; height: 30px; transition: transform .5s var(--spring); }
@@ -270,7 +279,17 @@ footer a { color: inherit; }
 .field label { font-weight: 600; }
 .field input { width: 100%; height: 50px; padding: 0 14px; border-radius: 12px; border: 1.5px solid var(--soft); background: var(--card); color: var(--ink); transition: border-color .2s, box-shadow .2s; }
 #sky .field input:focus { outline: 0; border-color: var(--blue); box-shadow: 0 0 0 3px var(--fill); }
-.error { color: var(--bad); font-size: 15px; }
+.secret { position: relative; }
+.field .secret input { padding-right: 54px; }
+.secret button { position: absolute; top: 3px; right: 3px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; color: var(--soft); }
+.secret svg { width: 24px; height: 24px; }
+.secret circle { transform-origin: 12px 12px; transition: transform .3s var(--spring); }
+.secret .slash { stroke-dasharray: 1; stroke-dashoffset: 0; transition: stroke-dashoffset .3s var(--ease), opacity .3s; }
+.secret [aria-pressed=true] { color: var(--blue); }
+.secret [aria-pressed=true] .slash { stroke-dashoffset: 1; opacity: 0; }
+.secret [aria-pressed=true] circle { transform: scale(1.2); }
+#sky .field input[aria-invalid=true] { border-color: var(--bad); }
+.error { color: var(--bad); font-size: 15px; animation: rise .3s var(--ease); }
 #account .big { background: var(--blue); color: var(--on-blue); }
 #account :focus-visible { outline-color: var(--blue); }
 

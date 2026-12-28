@@ -6,14 +6,14 @@
     <a class="brand" href="{% url 'weather' %}">WeatherGo</a>
     {% if current %}<button type="button" id="unit" class="pill-button" aria-label="Switch between Celsius and Fahrenheit"><span>°C</span></button>{% endif %}
     {% if request.user.is_authenticated %}
-    <form method="post" action="{% url 'logout' %}" hx-boost="false">{% csrf_token %}<button type="submit" class="pill-button" title="Signed in as {{ request.user.username }}">Sign out</button></form>
+    <form method="post" action="{% url 'logout' %}" hx-boost="false">{% csrf_token %}<button type="submit" class="pill-button">Sign out<span class="vh"> of {{ request.user.username }}</span></button></form>
     {% else %}
     <a class="pill-button" href="{% url 'login' %}?next={{ request.get_full_path|urlencode:'' }}">Sign in</a>
     {% endif %}
 </header>
 
-<form id="find" method="get" action="{% url 'weather' %}" role="search">
-    <input id="q" type="text" name="city" placeholder="Search for a city" aria-label="Search for a city" autocomplete="off" required maxlength="100"
+<form id="find" method="get" action="{% url 'weather' %}" role="search" novalidate>
+    <input id="q" type="text" name="city" placeholder="Search for a city" aria-label="Search for a city" autocomplete="off" maxlength="100"
            hx-get="{% url 'suggestions' %}" hx-trigger="input changed delay:250ms, focus" hx-target="#list" hx-select="unset"
            hx-swap="innerHTML" hx-sync="this:replace" hx-indicator="#find" hx-push-url="false">
     <button type="submit" class="square" aria-label="Search"><svg><use href="#i-search"/></svg></button>

@@ -7,7 +7,9 @@
     <meta name="description" content="See when it will rain in your city, hour by hour, with a seven-day forecast.">
     <meta name="htmx-config" content='{"historyCacheSize": 0, "refreshOnHistoryMiss": true, "includeIndicatorStyles": false}'>
     <title>{% block title %}WeatherGo{% endblock %}</title>
-    <link rel="icon" href="{% static 'favicon.ico' %}">
+    <link rel="icon" href="{% static 'favicon.ico' %}" sizes="32x32">
+    <link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="{% static 'icon.png' %}">
     <link rel="preload" href="{% static 'fonts/karla-latin.woff2' %}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{% static 'css/weathergo.css' %}">
     <script src="{% static 'vendor/htmx.min.js' %}" defer></script>
