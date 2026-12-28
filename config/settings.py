@@ -66,14 +66,17 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 DATABASE_URL = os.getenv('DATABASE_URL')
 
-if DATABASE_URL:  # Running on Render (Postgres provided)
+if DATABASE_URL:  # A hosted Postgres database (Neon)
     DATABASES = {
         'default': dj_database_url.config(
             default=DATABASE_URL,
-            conn_max_age=600,
+            # Serverless functions must not hold connections open.
+            conn_max_age=0,
             ssl_require=True
         )
     }
+    # Neon's pooled address does not support server-side cursors.
+    DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'] = True
 else:  # Running locally (SQLite)
     DATABASES = {
         'default': {
@@ -111,3 +114,9 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Login and logout redirect url
 LOGIN_REDIRECT_URL = '/'
+
+# Vercel sets VERCEL and ends HTTPS in front of the app.
+if os.getenv('VERCEL'):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
