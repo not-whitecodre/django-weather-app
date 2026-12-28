@@ -17,6 +17,8 @@ if not SECRET_KEY:
 DEBUG = os.getenv('DEBUG', 'False') == 'True'
 
 ALLOWED_HOSTS = [name.strip() for name in os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',') if name.strip()]
+# Vercel gives each deployment its own addresses and opens one for the dashboard's preview picture.
+ALLOWED_HOSTS += [os.environ[name] for name in ('VERCEL_URL', 'VERCEL_BRANCH_URL') if os.getenv(name)]
 # Full addresses, e.g. https://example.com
 CSRF_TRUSTED_ORIGINS = [name.strip() for name in os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',') if name.strip()]
 
