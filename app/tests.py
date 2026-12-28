@@ -301,6 +301,10 @@ class PageTests(Base):
         self.assertContains(response, 'When will it rain where you are?')
         self.assertEqual(self.services.calls, [])
 
+    def test_shared_links_point_to_an_image_with_its_full_address(self):
+        response = self.client.get('/', secure=True)
+        self.assertContains(response, 'property="og:image" content="https://testserver/static/og.png"')
+
     def test_a_plain_visit_opens_the_last_city_or_a_saved_one(self):
         FavoriteCity.objects.create(user=self.user, city='Lagos', country_code='NG')
         self.client.force_login(self.user)
