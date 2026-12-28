@@ -1,0 +1,11 @@
+{% if field.field.widget.input_type == 'password' %}
+<div class="secret">
+    {{ field }}
+    <button type="button" data-reveal aria-pressed="false" aria-label="Show {{ field.label|lower }}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c2.600-4.700 6-7 10-7s7.400 2.300 10 7c-2.600 4.700-6 7-10 7s-7.400-2.300-10-7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.200"/><path class="slash" d="M4 20.500L20 3.500" pathLength="1" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/></svg>
+    </button>
+</div>
+{% else %}
+{{ field }}
+{% endif %}
+{% for error in field.errors %}<p class="error" role="alert">{{ error }}</p>{% endfor %}

@@ -1,0 +1,12 @@
+{% if cities %}
+{% for found in cities %}
+<a href="{% url 'weather' %}?city={{ found.name|urlencode }},{{ found.country_code|urlencode }}"><b>{{ found.name }}</b> <span>{{ found.region }}</span></a>
+{% endfor %}
+{% elif recent_searches %}
+<p class="label">Recent searches</p>
+{% for recent in recent_searches %}
+<a href="{% url 'weather' %}?city={{ recent|urlencode }}">{{ recent }}</a>
+{% endfor %}
+{% elif text|length > 2 %}
+<p>No matches yet. Press Enter to search anyway.</p>
+{% endif %}

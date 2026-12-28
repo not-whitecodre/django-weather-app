@@ -1,0 +1,34 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="description" content="See when it will rain in your city, hour by hour, with a seven-day forecast.">
+    <meta name="htmx-config" content='{"historyCacheSize": 0, "refreshOnHistoryMiss": true, "includeIndicatorStyles": false}'>
+    <title>{% block title %}WeatherGo{% endblock %}</title>
+    <link rel="icon" href="{% static 'favicon.ico' %}" sizes="32x32">
+    <link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="{% static 'icon.png' %}">
+    <link rel="preload" href="{% static 'fonts/karla-latin.woff2' %}" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="{% static 'css/weathergo.css' %}">
+    <script src="{% static 'vendor/htmx.min.js' %}" defer></script>
+    <script src="{% static 'js/sky.js' %}" defer></script>
+    <script src="{% static 'js/dashboard.js' %}" defer></script>
+</head>
+<body>
+    <div id="progress" aria-hidden="true"></div>
+    {% include "partials/icons.html" %}
+    <div id="app" data-scene="{{ scene|default:'day' }}" data-falling="{{ falling }}"
+         hx-boost="true" hx-target="#app" hx-select="#app"
+         hx-swap="outerHTML show:window:top transition:true" hx-indicator="#progress">
+        <div id="sky">
+            <svg id="art" aria-hidden="true"></svg>
+            <div class="wrap">
+                {% block sky %}{% endblock %}
+            </div>
+        </div>
+        {% block content %}{% endblock %}
+    </div>
+</body>
+</html>

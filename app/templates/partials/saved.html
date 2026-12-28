@@ -1,0 +1,22 @@
+<div id="saved"{% if oob %} hx-swap-oob="true"{% endif %}{% if saved_waiting %} hx-get="{% url 'saved_cities' %}?city={{ city|urlencode }}&amp;country={{ country|urlencode }}" hx-trigger="load" hx-target="this" hx-select="unset" hx-swap="outerHTML" hx-indicator="this" hx-push-url="false"{% endif %}>
+    {% for item in saved %}
+    <div class="chip{% if item.here %} here{% endif %}{% if forloop.counter > 3 %} extra{% endif %}" data-key="{{ item.city }},{{ item.country }}">
+        <a href="{% url 'weather' %}?city={{ item.city|urlencode }},{{ item.country|urlencode }}"{% if item.here %} aria-current="page"{% endif %}>
+            {{ item.city }}
+            {% if item.glance %}<b data-c="{{ item.glance.temperature }}">{{ item.glance.temperature|floatformat:0 }}°</b>
+            {% if item.glance.rain_close %}<svg class="drop"><use href="#i-drop"/></svg><span class="vh">Rain is close</span>{% endif %}{% endif %}
+        </a>
+        <form hx-boost="false" hx-post="{% url 'remove_favorite' %}" hx-target="#save" hx-select="unset" hx-swap="outerHTML swap:200ms">
+            {% csrf_token %}
+            <input type="hidden" name="city" value="{{ item.city }}">
+            <input type="hidden" name="country" value="{{ item.country }}">
+            <input type="hidden" name="current_city" value="{{ city }}">
+            <input type="hidden" name="current_country" value="{{ country }}">
+            <button type="submit" aria-label="Remove {{ item.city }} from saved cities"><svg><use href="#i-close"/></svg></button>
+        </form>
+    </div>
+    {% endfor %}
+    {% if saved %}
+    <button type="button" id="edit" aria-expanded="false" data-label="{% if saved_hidden %}+{{ saved_hidden }} more{% else %}Edit{% endif %}">{% if saved_hidden %}+{{ saved_hidden }} more{% else %}Edit{% endif %}</button>
+    {% endif %}
+</div>

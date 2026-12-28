@@ -20,8 +20,13 @@ OPENWEATHER_URL = 'https://api.openweathermap.org/data/2.5/'
 
 TIMEOUT_SECONDS = 5
 WEATHER_CACHE_SECONDS = 10 * 60
+SUGGESTION_CACHE_SECONDS = 24 * 60 * 60
 PLACE_CACHE_SECONDS = 30 * 24 * 60 * 60  # Cities don't move.
-FORECAST_DAYS = 5
+OPEN_METEO_DAYS = 7
+OPENWEATHER_DAYS = 5
+MAX_SAVED_LOOKUPS = 30
+
+UNNAMED_PLACE = 'Your location'
 
 NOT_FOUND = "We couldn't find that city. Check the spelling and try again."
 UNAVAILABLE = 'Weather is unavailable right now. Try again in a few minutes.'
@@ -104,6 +109,11 @@ def _search_city(text):
     raise CityNotFound
 
 
+def _name_point(params):
+    found = _fetch(OPENWEATHER_URL + 'weather', _openweather_query(params))
+    return {'city': found['name'] or UNNAMED_PLACE, 'country': found['sys'].get('country', '')}
+
+
 def _find_place(params):
     """Turn what the visitor asked for into a named place with coordinates."""
     key = _cache_key('place', params)
@@ -119,14 +129,13 @@ def _find_place(params):
             'longitude': found['longitude'],
         }
     else:
-        # Open-Meteo can't name a point, so OpenWeather does.
-        found = _fetch(OPENWEATHER_URL + 'weather', _openweather_query(params))
-        place = {
-            'city': found['name'],
-            'country': found['sys']['country'],
-            'latitude': params['lat'],
-            'longitude': params['lon'],
-        }
+        place = {'city': UNNAMED_PLACE, 'country': '', 'latitude': params['lat'], 'longitude': params['lon']}
+        # Open-Meteo can't name a point, so OpenWeather does. The forecast works without a name.
+        try:
+            found = _ask(_name_point, params)
+        except WeatherError:
+            return place
+        place.update(found)
     cache.set(key, place, PLACE_CACHE_SECONDS)
     return place
 
@@ -136,28 +145,51 @@ def _describe(code, is_day=True):
     return {'conditions': description, 'icon': icon + ('d' if is_day else 'n')}
 
 
+def _hours(hourly):
+    """Hourly readings from midnight today, as equal-length lists."""
+    hours = {
+        'time': hourly['time'],
+        'temperature': [float(value) for value in hourly['temperature_2m']],
+        'rain': [value or 0 for value in hourly['precipitation_probability']],
+        'wind': [value or 0 for value in hourly['wind_speed_10m']],
+        'uv': [value or 0 for value in hourly['uv_index']],
+    }
+    if any(len(values) != OPEN_METEO_DAYS * 24 for values in hours.values()):
+        raise ValueError('Expected a reading for every hour')
+    return hours
+
+
 def _from_open_meteo(params):
     place = _find_place(params)
     # Keyed by place, so "London" and "London,GB" share one result.
-    key = _cache_key('weather', {'lat': place['latitude'], 'lon': place['longitude']})
+    key = _cache_key('weather-v2', {'lat': place['latitude'], 'lon': place['longitude']})
     weather = cache.get(key)
     if not weather:
         data = _fetch(FORECAST_URL, {
             'latitude': place['latitude'],
             'longitude': place['longitude'],
-            'current': 'temperature_2m,relative_humidity_2m,is_day,weather_code,wind_speed_10m,pressure_msl',
-            'daily': 'weather_code,temperature_2m_max,temperature_2m_min',
+            'current': 'temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,'
+                       'wind_speed_10m,pressure_msl',
+            'hourly': 'temperature_2m,precipitation_probability,wind_speed_10m,uv_index',
+            'daily': 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,'
+                     'sunrise,sunset',
             'timezone': 'auto',
-            'forecast_days': FORECAST_DAYS,
+            'forecast_days': OPEN_METEO_DAYS,
         })
         current, daily = data['current'], data['daily']
+        hours = _hours(data['hourly'])
+        now = datetime.fromisoformat(current['time'])
+        first = hours['time'].index(now.strftime('%Y-%m-%dT%H:00'))
         weather = {
             'current': {
                 'temperature': float(current['temperature_2m']),
+                'feels_like': float(current['apparent_temperature']),
                 'humidity': current['relative_humidity_2m'],
                 'wind_speed': current['wind_speed_10m'],
                 'pressure': round(current['pressure_msl']),
-                'date': datetime.fromisoformat(current['time']).date(),
+                'time': now,
+                'sunrise': datetime.fromisoformat(daily['sunrise'][0]),
+                'sunset': datetime.fromisoformat(daily['sunset'][0]),
                 **_describe(current['weather_code'], current['is_day']),
             },
             'forecast': [
@@ -165,17 +197,97 @@ def _from_open_meteo(params):
                     'date': date.fromisoformat(day),
                     'temp_max': float(high),
                     'temp_min': float(low),
+                    'rain': rain or 0,
                     **_describe(code),
                 }
-                for day, high, low, code in zip(
-                    daily['time'], daily['temperature_2m_max'],
-                    daily['temperature_2m_min'], daily['weather_code'], strict=True)
+                for day, high, low, code, rain in zip(
+                    daily['time'], daily['temperature_2m_max'], daily['temperature_2m_min'],
+                    daily['weather_code'], daily['precipitation_probability_max'], strict=True)
+            ],
+            'hours': hours,
+            'rain': [
+                {'time': datetime.fromisoformat(time), 'chance': chance, 'temperature': temperature}
+                for time, chance, temperature in zip(
+                    hours['time'][first:first + 24], hours['rain'][first:], hours['temperature'][first:])
             ],
             'source': {'name': 'Open-Meteo', 'url': 'https://open-meteo.com/'},
         }
         cache.set(key, weather, WEATHER_CACHE_SECONDS)
     names = {'city': place['city'], 'country': place['country']}
     return {**weather, 'current': {**weather['current'], **names}}
+
+
+def suggest_cities(text):
+    """Cities whose names start like `text`. Returns nothing when the search is down."""
+    text = text.strip()
+    if not 2 <= len(text) <= 100:
+        return []
+    key = _cache_key('suggest', {'text': text})
+    cities = cache.get(key)
+    if cities is None:
+        try:
+            results = _fetch(SEARCH_URL, {'name': text, 'count': 10, 'language': 'en'}).get('results', [])
+        except WeatherError:
+            return []
+        # A link holds a name and a country, so list only the first match for each pair.
+        unique = {}
+        for found in results:
+            if found.get('country_code'):
+                unique.setdefault((found['name'], found['country_code']), {
+                    'name': found['name'],
+                    'country_code': found['country_code'],
+                    'region': ', '.join(filter(None, [found.get('admin1'), found.get('country')])),
+                })
+        cities = list(unique.values())[:6]
+        cache.set(key, cities, SUGGESTION_CACHE_SECONDS)
+    return cities
+
+
+def saved_weather(names, cached_only=False):
+    """Map each "City,CC" to its temperature and whether rain is close.
+
+    Cities without a result are left out, so callers must cope with gaps.
+    """
+    names = names[:MAX_SAVED_LOOKUPS]
+    keys = {name: _cache_key('glance', {'q': name}) for name in names}
+    found = cache.get_many(keys.values())
+    glances = {name: found[key] for name, key in keys.items() if key in found}
+    missing = [name for name in names if name not in glances]
+    if cached_only or not missing:
+        return glances
+
+    places = {}
+    try:
+        for name in missing:
+            try:
+                places[name] = _ask(_find_place, {'q': name})
+            except CityNotFound:
+                continue
+        if places:
+            glances.update(_ask(_fetch_glances, places))
+    except WeatherError:
+        return glances
+    cache.set_many({keys[name]: glances[name] for name in places if name in glances}, WEATHER_CACHE_SECONDS)
+    return glances
+
+
+def _fetch_glances(places):
+    data = _fetch(FORECAST_URL, {
+        'latitude': ','.join(str(place['latitude']) for place in places.values()),
+        'longitude': ','.join(str(place['longitude']) for place in places.values()),
+        'current': 'temperature_2m',
+        'hourly': 'precipitation_probability',
+        'forecast_hours': 3,
+        'timezone': 'auto',
+    })
+    data = data if isinstance(data, list) else [data]
+    return {
+        name: {
+            'temperature': float(item['current']['temperature_2m']),
+            'rain_close': any((chance or 0) >= 50 for chance in item['hourly']['precipitation_probability']),
+        }
+        for name, item in zip(places, data, strict=True)
+    }
 
 
 # OpenWeather
@@ -196,7 +308,7 @@ def _group_by_day(slots, zone, current_temperature):
 
     today = datetime.now(zone).date()
     forecast = []
-    for day, readings in sorted(days.items())[:FORECAST_DAYS]:
+    for day, readings in sorted(days.items())[:OPENWEATHER_DAYS]:
         highs = [slot['main']['temp_max'] for _, slot in readings]
         lows = [slot['main']['temp_min'] for _, slot in readings]
         if day == today:
@@ -209,10 +321,15 @@ def _group_by_day(slots, zone, current_temperature):
             'date': day,
             'temp_max': max(highs),
             'temp_min': min(lows),
+            'rain': round(max(slot.get('pop', 0) for _, slot in readings) * 100),
             'icon': weather['icon'].replace('n', 'd'),
             'conditions': weather['description'],
         })
     return forecast
+
+
+def _local_time(timestamp, zone):
+    return datetime.fromtimestamp(timestamp, zone).replace(tzinfo=None)
 
 
 def _from_openweather(params):
@@ -221,20 +338,34 @@ def _from_openweather(params):
     forecast = _fetch(OPENWEATHER_URL + 'forecast', query)
     zone = timezone(timedelta(seconds=current['timezone']))
     temperature = current['main']['temp']
+    now = datetime.now(zone)
     return {
         'current': {
             'city': current['name'],
             'country': current['sys']['country'],
             'temperature': temperature,
+            'feels_like': current['main']['feels_like'],
             'conditions': current['weather'][0]['description'],
             'icon': current['weather'][0]['icon'],
             'humidity': current['main']['humidity'],
             # OpenWeather sends metres per second.
             'wind_speed': round(current['wind']['speed'] * 3.6, 1),
             'pressure': current['main']['pressure'],
-            'date': datetime.now(zone).date(),
+            'time': now.replace(tzinfo=None),
+            'sunrise': _local_time(current['sys']['sunrise'], zone),
+            'sunset': _local_time(current['sys']['sunset'], zone),
         },
         'forecast': _group_by_day(forecast['list'], zone, temperature),
+        # OpenWeather has no hourly readings, so the page leaves out what needs them.
+        'hours': None,
+        'rain': [
+            {
+                'time': _local_time(slot['dt'], zone),
+                'chance': round(slot.get('pop', 0) * 100),
+                'temperature': slot['main']['temp_max'],
+            }
+            for slot in forecast['list'][:8]
+        ],
         'source': {'name': 'OpenWeather', 'url': 'https://openweathermap.org/'},
     }
 
@@ -249,7 +380,7 @@ def _ask(service, params):
 
 def get_weather(params):
     """Return current weather and forecast for {'q': city} or {'lat': .., 'lon': ..}."""
-    backup_key = _cache_key('backup', params)
+    backup_key = _cache_key('backup-v2', params)
     # While the backup is in use, don't wait on Open-Meteo at every visit.
     backup = cache.get(backup_key)
     if backup:

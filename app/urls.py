@@ -5,5 +5,7 @@ urlpatterns = [
     path('', views.weather_view, name='weather'),
     path('save-favorite/', views.save_favorite, name='save_favorite'),
     path('remove-favorite/', views.remove_favorite, name='remove_favorite'),
+    path('suggestions/', views.suggestions, name='suggestions'),
+    path('saved-cities/', views.saved_cities, name='saved_cities'),
     path('signup/', views.signup, name='signup')
 ]
